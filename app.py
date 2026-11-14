@@ -49,13 +49,11 @@ supabase: Client = create_client(url, key)
 st.sidebar.markdown(
     """
     <style>
-    /* Hacemos que la barra lateral ocupe toda la altura */
     [data-testid="stSidebarUserContent"] {
         display: flex;
         flex-direction: column;
         min-height: 85vh; 
     }
-    /* Empujamos lo que esté en este bloque hasta el fondo */
     .logo-bottom {
         margin-top: auto; 
         padding-bottom: 20px;
@@ -68,11 +66,10 @@ st.sidebar.markdown(
 # Menú de navegación (se queda arriba)
 tipo_usuario = st.sidebar.radio("Ingresar como:", ["Cliente", "Administrador", "Simulador"])
 
-# Logo en el fondo con tamaño normal (ancho de 200px)
+# Logo en el fondo con tamaño normal y nítido
 st.sidebar.markdown('<div class="logo-bottom">', unsafe_allow_html=True)
-st.sidebar.image("yvaNr.jpg", width=200)
+st.sidebar.image("yvaNr.jpg", width=220)
 st.sidebar.markdown('</div>', unsafe_allow_html=True)
-
 
 # --- FUNCIONES DE CÁLCULO ---
 def calcular_deuda_diaria(monto_inicial, interes_diario_soles, fecha_inicio):
@@ -90,59 +87,74 @@ def calcular_cuota(monto, tasa_interes, num_cuotas):
     return monto * (tasa_interes * (1 + tasa_interes)**num_cuotas) / ((1 + tasa_interes)**num_cuotas - 1)
 
 # ==========================================
-# 1. PORTAL DEL CLIENTE
+# 1. PORTAL DEL CLIENTE (BÚSQUEDA ESTRICTA)
 # ==========================================
 if tipo_usuario == "Cliente":
     st.header("🔍 Consulta tu Deuda")
-    st.write("Ingresa tu DNI o tu Nombre para ver el estado de tus préstamos.")
+    st.write("Ingresa tu DNI o tu Nombre Completo (Nombre y 2 Apellidos).")
     
-    busqueda = st.text_input("DNI o Nombre:")
+    busqueda = st.text_input("DNI o Nombre y Apellidos:")
     
     if st.button("Consultar"):
         if busqueda:
-            res_cli = supabase.table("clientes").select("*").or_(f"dni.eq.{busqueda},nombres.ilike.%{busqueda}%").execute()
+            texto = busqueda.strip().upper()
+            palabras = texto.split()
             
-            if len(res_cli.data) == 0:
-                st.error("❌ No se encontró ningún cliente con ese DNI o Nombre.")
+            # Validación estricta
+            es_dni = texto.isdigit() and len(texto) >= 6
+            es_nombre_valido = len(palabras) >= 3
+            
+            if not es_dni and not es_nombre_valido:
+                st.warning("⚠️ Por favor, ingresa tu DNI completo o tu Nombre y tus 2 Apellidos (ej. JUAN PEREZ GOMEZ). Para tu seguridad, no se permiten búsquedas con menos datos.")
             else:
-                if len(res_cli.data) > 1:
-                    nombres_encontrados = [f"{c['nombres']} (DNI: {c['dni']})" for c in res_cli.data]
-                    seleccion = st.selectbox("Se encontraron varios clientes. Selecciona el tuyo:", nombres_encontrados)
-                    index = nombres_encontrados.index(seleccion)
-                    cliente = res_cli.data[index]
+                if es_dni:
+                    # Búsqueda exacta por DNI
+                    res_cli = supabase.table("clientes").select("*").eq("dni", texto).execute()
                 else:
-                    cliente = res_cli.data[0]
+                    # Búsqueda exacta de la frase completa de nombres y apellidos
+                    res_cli = supabase.table("clientes").select("*").ilike("nombres", f"%{texto}%").execute()
                 
-                st.success(f"Bienvenido(a), {cliente['nombres']}")
-                
-                res_p = supabase.table("prestamos").select("*").eq("cliente_id", cliente['id']).eq("estado", "activo").execute()
-                
-                if len(res_p.data) == 0:
-                    st.info("🎉 ¡Felicidades! No tienes deudas pendientes en este momento.")
+                if len(res_cli.data) == 0:
+                    st.error("❌ No se encontró ningún cliente con esos datos exactos. Verifica que hayas escrito tu nombre y apellidos completos.")
                 else:
-                    for p in res_p.data:
-                        st.write("---")
-                        if p['frecuencia'] == "Diario Fijo":
-                            deuda, dias, _ = calcular_deuda_diaria(p['monto'], p['interes'], p['fecha_inicio'])
-                            st.write(f"**Préstamo Diario** (Iniciado: {p['fecha_inicio']})")
-                            st.write(f"Capital inicial: S/ {p['monto']:,.2f}")
-                            st.write(f"Días transcurridos: {dias}")
-                            st.metric("TOTAL A PAGAR HOY", f"S/ {deuda:,.2f}")
-                        else:
-                            st.write(f"**Préstamo {p['frecuencia']}** (Iniciado: {p['fecha_inicio']})")
-                            st.write(f"Monto: S/ {p['monto']:,.2f} | Cuotas: {p['num_cuotas']}")
-                            
-                            res_c = supabase.table("cuotas").select("*").eq("prestamo_id", p['id']).order("numero").execute()
-                            if len(res_c.data) > 0:
-                                df_c = pd.DataFrame(res_c.data)
-                                st.write("Cronograma de pagos:")
-                                st.table(df_c[['numero', 'monto', 'fecha_vence', 'estado']])
-                                total_pagar = df_c['monto'].sum()
-                                st.metric("TOTAL DEL PRÉSTAMO", f"S/ {total_pagar:,.2f}")
+                    if len(res_cli.data) > 1:
+                        nombres_encontrados = [f"{c['nombres']} (DNI: {c['dni']})" for c in res_cli.data]
+                        seleccion = st.selectbox("Se encontraron varios clientes. Selecciona el tuyo:", nombres_encontrados)
+                        index = nombres_encontrados.index(seleccion)
+                        cliente = res_cli.data[index]
+                    else:
+                        cliente = res_cli.data[0]
+                    
+                    st.success(f"Bienvenido(a), {cliente['nombres']}")
+                    
+                    res_p = supabase.table("prestamos").select("*").eq("cliente_id", cliente['id']).eq("estado", "activo").execute()
+                    
+                    if len(res_p.data) == 0:
+                        st.info("🎉 ¡Felicidades! No tienes deudas pendientes en este momento.")
+                    else:
+                        for p in res_p.data:
+                            st.write("---")
+                            if p['frecuencia'] == "Diario Fijo":
+                                deuda, dias, _ = calcular_deuda_diaria(p['monto'], p['interes'], p['fecha_inicio'])
+                                st.write(f"**Préstamo Diario** (Iniciado: {p['fecha_inicio']})")
+                                st.write(f"Capital inicial: S/ {p['monto']:,.2f}")
+                                st.write(f"Días transcurridos: {dias}")
+                                st.metric("TOTAL A PAGAR HOY", f"S/ {deuda:,.2f}")
                             else:
-                                st.success("Este préstamo no tiene cuotas registradas.")
+                                st.write(f"**Préstamo {p['frecuencia']}** (Iniciado: {p['fecha_inicio']})")
+                                st.write(f"Monto: S/ {p['monto']:,.2f} | Cuotas: {p['num_cuotas']}")
+                                
+                                res_c = supabase.table("cuotas").select("*").eq("prestamo_id", p['id']).order("numero").execute()
+                                if len(res_c.data) > 0:
+                                    df_c = pd.DataFrame(res_c.data)
+                                    st.write("Cronograma de pagos:")
+                                    st.table(df_c[['numero', 'monto', 'fecha_vence', 'estado']])
+                                    total_pagar = df_c['monto'].sum()
+                                    st.metric("TOTAL DEL PRÉSTAMO", f"S/ {total_pagar:,.2f}")
+                                else:
+                                    st.success("Este préstamo no tiene cuotas registradas.")
         else:
-            st.warning("Por favor, ingresa tu DNI o Nombre.")
+            st.warning("Por favor, ingresa tu DNI o Nombre Completo.")
 
 # ==========================================
 # 2. SIMULADOR DE PRÉSTAMOS
