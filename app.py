@@ -8,7 +8,17 @@ import base64
 
 # --- CONFIGURACIÓN INICIAL ---
 st.set_page_config(page_title="EuricBank", page_icon="💵", layout="wide")
-
+# --- OCULTAR EL BOTÓN DE STREAMLIT Y BARRA SUPERIOR ---
+hide_streamlit_style = """
+<style>
+#MainMenu {visibility: hidden;}
+footer {visibility: hidden;}
+header {visibility: hidden;}
+[data-testid="stStatusWidget"] {visibility: hidden;}
+.stAppDeployButton {display:none;}
+</style>
+"""
+st.markdown(hide_streamlit_style, unsafe_allow_html=True)
 # --- TRUCO PWA: INSTALAR COMO APP ---
 manifest_json = """
 {
