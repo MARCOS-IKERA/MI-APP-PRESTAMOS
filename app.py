@@ -7,7 +7,7 @@ import streamlit.components.v1 as components
 import base64
 
 # --- CONFIGURACIÓN INICIAL ---
-st.set_page_config(page_title="EuricBank", page_icon="yvaNr.jpg", layout="wide")
+st.set_page_config(page_title="EuricBank", page_icon="💵", layout="wide")
 
 # --- TRUCO PWA: INSTALAR COMO APP ---
 manifest_json = """
