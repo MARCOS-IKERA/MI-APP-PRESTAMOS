@@ -8,6 +8,17 @@ import base64
 
 # --- CONFIGURACIÓN INICIAL ---
 st.set_page_config(page_title="EuricBank", page_icon="yvaNr.jpg", layout="wide")
+st.markdown(
+    """
+    <style>
+    #MainMenu {visibility: hidden;}
+    header {visibility: hidden;}
+    [data-testid="stStatusWidget"] {visibility: hidden;}
+    .stAppDeployButton {display:none;}
+    </style>
+    """,
+    unsafe_allow_html=True
+)
 # --- OCULTAR EL BOTÓN DE STREAMLIT Y BARRA SUPERIOR ---
 hide_streamlit_style = """
 <style>
