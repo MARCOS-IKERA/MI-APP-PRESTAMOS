@@ -18,11 +18,12 @@ manifest_json = """
   "display": "standalone",
   "background_color": "#ffffff",
   "theme_color": "#006241",
-  "icons": [
+   "icons": [
     {
-      "src": "yvaNr.jpg",
+      "src": "/yvaNr.jpg",
       "sizes": "512x512",
-      "type": "image/jpeg"
+      "type": "image/jpeg",
+      "purpose": "any maskable"
     }
   ]
 }
