@@ -382,65 +382,193 @@ elif tipo_usuario == "Administrador":
                 st.session_state.prestamo_key += 1 
                 st.rerun()
 
-    # 3. CRONOGRAMA Y PAGOS
+        # 3. CRONOGRAMA Y PAGOS (HISTORIAL POR CLIENTE)
     elif menu == "Cronograma y Pagos":
-        st.header("📅 Estado de Cuentas")
-        res_p = supabase.table("prestamos").select("*, clientes(nombres)").eq("estado", "activo").execute()
-        prestamos = pd.DataFrame(res_p.data)
-        
-        if len(prestamos) > 0:
-            prestamos['opcion'] = prestamos['clientes'].apply(lambda x: x['nombres']) + " (N° " + prestamos['id'].astype(str) + ")"
-            sel = st.selectbox("Seleccionar Préstamo", prestamos['opcion'])
-            p_data = prestamos[prestamos['opcion'] == sel].iloc[0]
-            id_p = int(p_data['id'])
-            
-            with st.expander("⚙️ Eliminar Préstamo"):
-                if st.button("🗑️ Eliminar este Préstamo"):
-                    supabase.table("prestamos").delete().eq("id", id_p).execute()
-                    st.success("Eliminado.")
-                    st.rerun()
-            
-            if p_data['frecuencia'] == "Diario Fijo":
-                deuda, dias, interes_gen = calcular_deuda_diaria(p_data['monto'], p_data['interes'], p_data['fecha_inicio'])
-                col1, col2, col3 = st.columns(3)
-                col1.metric("Capital", f"S/ {p_data['monto']:,.2f}")
-                col2.metric("Interés", f"S/ {interes_gen:,.2f}")
-                col3.metric("TOTAL HOY", f"S/ {deuda:,.2f}")
-                
-                if st.button("✅ Saldar Deuda Total"):
-                    supabase.table("prestamos").update({"estado": "pagado"}).eq("id", id_p).execute()
-                    st.success("Saldado.")
-                    st.rerun()
-            else:
-                res_c = supabase.table("cuotas").select("*").eq("prestamo_id", id_p).order("numero").execute()
-                hoy = date.today()
-                cuotas_vencidas = 0
-                
-                for row in res_c.data:
-                    col1, col2, col3, col4 = st.columns(4)
-                    col1.write(f"**Cuota {row['numero']}**")
-                    col2.write(f"S/ {row['monto']}")
-                    col3.write(f"Vence: {row['fecha_vence']}")
-                    
-                    if row['estado'] == 'pagado': 
-                        col4.success("PAGADO")
-                    else:
-                        f_vence = datetime.strptime(str(row['fecha_vence']), '%Y-%m-%d').date()
-                        dias_atraso = (hoy - f_vence).days
-                        
-                        if dias_atraso > 0:
-                            col4.error(f"⚠️ VENCIDO ({dias_atraso} días)")
-                            cuotas_vencidas += 1
-                        else:
-                            col4.info("⏳ Pendiente")
-                        
-                        if st.button(f"Cobrar Cuota {row['numero']}", key=f"b_{row['id']}"):
-                            supabase.table("cuotas").update({"estado": "pagado"}).eq("id", row['id']).execute()
-                            st.rerun()
-                
-                if cuotas_vencidas > 0:
-                    st.warning(f"🚨 ¡Atención! Este cliente tiene {cuotas_vencidas} cuota(s) vencida(s) pendientes de pago.")
+        st.header("📅 Estado de Cuentas por Cliente")
 
+        # Traemos todos los clientes que tengan al menos un préstamo
+        res_p_all = supabase.table("prestamos").select(
+            "*, clientes(id, nombres, dni, telefono)"
+        ).execute()
+        prestamos_all = pd.DataFrame(res_p_all.data)
+
+        if len(prestamos_all) == 0:
+            st.info("Aún no hay préstamos registrados.")
+        else:
+            # Construimos lista única de clientes (con o sin préstamos activos)
+            clientes_unicos = (
+                prestamos_all[['clientes']]
+                .assign(
+                    cliente_id=lambda d: d['clientes'].apply(lambda x: x['id']),
+                    nombre=lambda d: d['clientes'].apply(lambda x: x['nombres']),
+                    dni=lambda d: d['clientes'].apply(lambda x: x['dni']),
+                )
+                .drop(columns=['clientes'])
+                .drop_duplicates(subset=['cliente_id'])
+                .sort_values('nombre')
+            )
+
+            clientes_unicos['opcion'] = (
+                clientes_unicos['nombre'] + " - DNI: " + clientes_unicos['dni'].astype(str)
+            )
+
+            cliente_sel = st.selectbox("👤 Selecciona un Cliente", clientes_unicos['opcion'])
+            cliente_row = clientes_unicos[clientes_unicos['opcion'] == cliente_sel].iloc[0]
+            cliente_id = int(cliente_row['cliente_id'])
+
+            # Info del cliente
+            st.markdown(f"### 👤 {cliente_row['nombre']}  ·  DNI: {cliente_row['dni']}")
+            st.write("---")
+
+            # Traemos TODOS los préstamos de ese cliente
+            res_p_cli = supabase.table("prestamos").select("*").eq(
+                "cliente_id", cliente_id
+            ).order("fecha_inicio", desc=True).execute()
+            prestamos_cli = pd.DataFrame(res_p_cli.data)
+
+            if len(prestamos_cli) == 0:
+                st.info("Este cliente no tiene préstamos registrados.")
+            else:
+                hoy = date.today()
+
+                # ---- RESUMEN GLOBAL DEL CLIENTE ----
+                total_prestado = 0.0
+                total_pagado = 0.0
+                total_pendiente = 0.0
+                total_vencido = 0.0
+
+                # Precalculamos para el resumen
+                for _, p in prestamos_cli.iterrows():
+                    total_prestado += float(p['monto'])
+
+                    if p['frecuencia'] == "Diario Fijo":
+                        deuda_hoy, dias, _ = calcular_deuda_diaria(
+                            p['monto'], p['interes'], p['fecha_inicio']
+                        )
+                        if p['estado'] == 'pagado':
+                            total_pagado += deuda_hoy  # aproximado, ya se saldó
+                        else:
+                            total_pendiente += deuda_hoy
+                            if dias > 0:
+                                total_vencido += deuda_hoy
+                    else:
+                        res_c = supabase.table("cuotas").select("*").eq(
+                            "prestamo_id", p['id']
+                        ).execute()
+                        for c in res_c.data:
+                            m = float(c['monto'])
+                            if c['estado'] == 'pagado':
+                                total_pagado += m
+                            else:
+                                total_pendiente += m
+                                f_v = datetime.strptime(
+                                    str(c['fecha_vence']), '%Y-%m-%d'
+                                ).date()
+                                if (hoy - f_v).days > 0:
+                                    total_vencido += m
+
+                c1, c2, c3, c4 = st.columns(4)
+                c1.metric("Capital Prestado", f"S/ {total_prestado:,.2f}")
+                c2.metric("Pagado", f"S/ {total_pagado:,.2f}")
+                c3.metric("Pendiente", f"S/ {total_pendiente:,.2f}")
+                c4.metric("Vencido", f"S/ {total_vencido:,.2f}")
+
+                st.write("---")
+
+                # ---- HISTORIAL DETALLADO POR PRÉSTAMO ----
+                for _, p in prestamos_cli.iterrows():
+                    estado_prestamo = p['estado'].upper()
+                    icono = "🟢" if estado_prestamo == "ACTIVO" else "✅"
+                    titulo = (
+                        f"{icono} Préstamo #{p['id']} · {p['frecuencia']} · "
+                        f"Inicio: {p['fecha_inicio']} · "
+                        f"Capital: S/ {float(p['monto']):,.2f} · Estado: {estado_prestamo}"
+                    )
+
+                    with st.expander(titulo, expanded=(estado_prestamo == "ACTIVO")):
+                        # Botón para eliminar el préstamo
+                        if st.button(
+                            f"🗑️ Eliminar Préstamo #{p['id']}",
+                            key=f"del_p_{p['id']}"
+                        ):
+                            supabase.table("prestamos").delete().eq(
+                                "id", p['id']
+                            ).execute()
+                            st.success(f"Préstamo #{p['id']} eliminado.")
+                            st.rerun()
+
+                        # --- PRÉSTAMO DIARIO FIJO ---
+                        if p['frecuencia'] == "Diario Fijo":
+                            deuda, dias, interes_gen = calcular_deuda_diaria(
+                                p['monto'], p['interes'], p['fecha_inicio']
+                            )
+                            d1, d2, d3 = st.columns(3)
+                            d1.metric("Capital", f"S/ {float(p['monto']):,.2f}")
+                            d2.metric("Interés Generado", f"S/ {interes_gen:,.2f}")
+                            d3.metric("TOTAL HOY", f"S/ {deuda:,.2f}")
+
+                            if p['estado'] == 'activo':
+                                if st.button(
+                                    f"✅ Saldar Deuda del Préstamo #{p['id']}",
+                                    key=f"pay_p_{p['id']}"
+                                ):
+                                    supabase.table("prestamos").update(
+                                        {"estado": "pagado"}
+                                    ).eq("id", p['id']).execute()
+                                    st.success("Deuda saldada.")
+                                    st.rerun()
+                            else:
+                                st.success("Este préstamo ya fue saldado.")
+
+                        # --- PRÉSTAMOS MENSUAL / SEMANAL ---
+                        else:
+                            res_c = supabase.table("cuotas").select("*").eq(
+                                "prestamo_id", p['id']
+                            ).order("numero").execute()
+                            cuotas = pd.DataFrame(res_c.data)
+
+                            if len(cuotas) == 0:
+                                st.info("Este préstamo no tiene cuotas registradas.")
+                            else:
+                                for _, c in cuotas.iterrows():
+                                    col1, col2, col3, col4 = st.columns([1, 2, 2, 2])
+                                    col1.write(f"**Cuota {c['numero']}**")
+                                    col2.write(f"S/ {float(c['monto']):,.2f}")
+                                    col3.write(f"Vence: {c['fecha_vence']}")
+
+                                    if c['estado'] == 'pagado':
+                                        col4.success("PAGADO")
+                                    else:
+                                        f_vence = datetime.strptime(
+                                            str(c['fecha_vence']), '%Y-%m-%d'
+                                        ).date()
+                                        dias_atraso = (hoy - f_vence).days
+                                        if dias_atraso > 0:
+                                            col4.error(f"⚠️ VENCIDO ({dias_atraso}d)")
+                                        else:
+                                            col4.info("⏳ Pendiente")
+
+                                        if st.button(
+                                            f"💵 Cobrar Cuota {c['numero']} (Préstamo #{p['id']})",
+                                            key=f"b_{c['id']}"
+                                        ):
+                                            supabase.table("cuotas").update(
+                                                {"estado": "pagado"}
+                                            ).eq("id", c['id']).execute()
+                                            st.rerun()
+
+                                # Resumen del préstamo
+                                total_p = float(cuotas['monto'].sum())
+                                pagado_p = float(
+                                    cuotas[cuotas['estado'] == 'pagado']['monto'].sum()
+                                )
+                                st.caption(
+                                    f"Total préstamo: S/ {total_p:,.2f}  ·  "
+                                    f"Pagado: S/ {pagado_p:,.2f}  ·  "
+                                    f"Saldo: S/ {total_p - pagado_p:,.2f}"
+                                )
+
+                    st.write("")
     # 4. CARTERA VENCIDA
     elif menu == "Cartera Vencida":
         st.header("🚨 Cobros en Calle (Préstamos Diarios)")
