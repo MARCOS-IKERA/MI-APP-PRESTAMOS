@@ -8,28 +8,24 @@ import base64
 
 # --- CONFIGURACIÓN INICIAL ---
 st.set_page_config(page_title="EuricBank", page_icon="🏦", layout="wide")
+
+# --- OCULTAR LA CORONA Y MENÚS DE STREAMLIT ---
 st.markdown(
     """
     <style>
-    #MainMenu {visibility: hidden;}
-    header {visibility: hidden;}
-    [data-testid="stStatusWidget"] {visibility: hidden;}
-    .stAppDeployButton {display:none;}
+    #MainMenu {visibility: hidden !important;}
+    header {visibility: hidden !important;}
+    footer {visibility: hidden !important;}
+    [data-testid="stStatusWidget"] {visibility: hidden !important;}
+    [data-testid="stAppDeployButton"] {display: none !important;}
+    .stAppDeployButton {display: none !important;}
+    [data-testid="manage-app-button"] {display: none !important;}
+    .manage-app-button {display: none !important;}
     </style>
     """,
     unsafe_allow_html=True
 )
-# --- OCULTAR EL BOTÓN DE STREAMLIT Y BARRA SUPERIOR ---
-hide_streamlit_style = """
-<style>
-#MainMenu {visibility: hidden;}
-footer {visibility: hidden;}
-header {visibility: hidden;}
-[data-testid="stStatusWidget"] {visibility: hidden;}
-.stAppDeployButton {display:none;}
-</style>
-"""
-st.markdown(hide_streamlit_style, unsafe_allow_html=True)
+
 # --- TRUCO PWA: INSTALAR COMO APP ---
 manifest_json = """
 {
@@ -39,7 +35,7 @@ manifest_json = """
   "display": "standalone",
   "background_color": "#ffffff",
   "theme_color": "#006241",
-   "icons": [
+  "icons": [
     {
       "src": "/yvaNr.jpg",
       "sizes": "512x512",
@@ -85,10 +81,12 @@ st.sidebar.markdown(
     unsafe_allow_html=True
 )
 
-# Menú de navegación (se queda arriba)
-tipo_usuario = st.sidebar.radio("Ingresar como:", ["Cliente", "Administrador", "Simulador"])
+# --- MENÚ PRINCIPAL (Visible en celular y PC) ---
+# Usamos selectbox en lugar de radio en la barra lateral para que se vea bien en celulares
+st.sidebar.markdown("### Menú de Navegación")
+tipo_usuario = st.sidebar.selectbox("Ingresar como:", ["Cliente", "Administrador", "Simulador"])
 
-# Logo en el fondo con tamaño normal y nítido
+# Logo en el fondo de la barra lateral
 st.sidebar.markdown('<div class="logo-bottom">', unsafe_allow_html=True)
 st.sidebar.image("yvaNr.jpg", width=220)
 st.sidebar.markdown('</div>', unsafe_allow_html=True)
@@ -122,7 +120,6 @@ if tipo_usuario == "Cliente":
             texto = busqueda.strip().upper()
             palabras = texto.split()
             
-            # Validación estricta
             es_dni = texto.isdigit() and len(texto) >= 6
             es_nombre_valido = len(palabras) >= 3
             
@@ -130,10 +127,8 @@ if tipo_usuario == "Cliente":
                 st.warning("⚠️ Por favor, ingresa tu DNI completo o tu Nombre y tus 2 Apellidos (ej. JUAN PEREZ GOMEZ). Para tu seguridad, no se permiten búsquedas con menos datos.")
             else:
                 if es_dni:
-                    # Búsqueda exacta por DNI
                     res_cli = supabase.table("clientes").select("*").eq("dni", texto).execute()
                 else:
-                    # Búsqueda exacta de la frase completa de nombres y apellidos
                     res_cli = supabase.table("clientes").select("*").ilike("nombres", f"%{texto}%").execute()
                 
                 if len(res_cli.data) == 0:
@@ -225,14 +220,12 @@ elif tipo_usuario == "Simulador":
                 c1.metric("Capital", f"S/ {monto:,.2f}")
                 c2.metric("Interés Generado", f"S/ {interes_gen:,.2f}")
                 c3.metric("TOTAL A PAGAR", f"S/ {total:,.2f}")
-
             else:
                 interes = TASA_FIJA_MENSUAL
                 
                 if tipo == "Mensual":
                     cuota_fija = calcular_cuota(monto, (interes / 100), num_cuotas)
                     total_pagar = cuota_fija * num_cuotas
-                    
                 elif tipo == "Semanal":
                     meses_equivalentes = num_cuotas / 4
                     interes_total = monto * (interes / 100) * meses_equivalentes
@@ -360,7 +353,6 @@ elif tipo_usuario == "Administrador":
                 if tipo == "Mensual":
                     cuota_fija = calcular_cuota(monto, (interes / 100), num_cuotas)
                     total_pagar = cuota_fija * num_cuotas
-                
                 elif tipo == "Semanal":
                     meses_equivalentes = num_cuotas / 4
                     interes_total = monto * (interes / 100) * meses_equivalentes
@@ -385,14 +377,12 @@ elif tipo_usuario == "Administrador":
                 
                 if tipo == "Diario Fijo":
                     supabase.table("cuotas").insert({"prestamo_id": prestamo_id, "numero": 1, "monto": monto, "fecha_vence": str(fecha_inicio)}).execute()
-                
                 elif tipo == "Mensual":
                     for i in range(1, int(num_cuotas)+1):
                         fv = fecha_inicio + relativedelta(months=i)
                         supabase.table("cuotas").insert({
                             "prestamo_id": prestamo_id, "numero": i, "monto": round(cuota_fija, 2), "fecha_vence": str(fv)
                         }).execute()
-                
                 elif tipo == "Semanal":
                     for i in range(1, int(num_cuotas)+1):
                         fv = fecha_inicio + relativedelta(weeks=i)
@@ -404,20 +394,18 @@ elif tipo_usuario == "Administrador":
                 st.session_state.prestamo_key += 1 
                 st.rerun()
 
-        # 3. CRONOGRAMA Y PAGOS (HISTORIAL POR CLIENTE)
+    # 3. CRONOGRAMA Y PAGOS (HISTORIAL POR CLIENTE - NUEVO)
     elif menu == "Cronograma y Pagos":
         st.header("📅 Estado de Cuentas por Cliente")
 
         # Traemos todos los clientes que tengan al menos un préstamo
-        res_p_all = supabase.table("prestamos").select(
-            "*, clientes(id, nombres, dni, telefono)"
-        ).execute()
+        res_p_all = supabase.table("prestamos").select("*, clientes(id, nombres, dni, telefono)").execute()
         prestamos_all = pd.DataFrame(res_p_all.data)
 
         if len(prestamos_all) == 0:
             st.info("Aún no hay préstamos registrados.")
         else:
-            # Construimos lista única de clientes (con o sin préstamos activos)
+            # Construimos lista única de clientes
             clientes_unicos = (
                 prestamos_all[['clientes']]
                 .assign(
@@ -430,62 +418,48 @@ elif tipo_usuario == "Administrador":
                 .sort_values('nombre')
             )
 
-            clientes_unicos['opcion'] = (
-                clientes_unicos['nombre'] + " - DNI: " + clientes_unicos['dni'].astype(str)
-            )
+            clientes_unicos['opcion'] = clientes_unicos['nombre'] + " - DNI: " + clientes_unicos['dni'].astype(str)
 
             cliente_sel = st.selectbox("👤 Selecciona un Cliente", clientes_unicos['opcion'])
             cliente_row = clientes_unicos[clientes_unicos['opcion'] == cliente_sel].iloc[0]
             cliente_id = int(cliente_row['cliente_id'])
 
-            # Info del cliente
             st.markdown(f"### 👤 {cliente_row['nombre']}  ·  DNI: {cliente_row['dni']}")
             st.write("---")
 
             # Traemos TODOS los préstamos de ese cliente
-            res_p_cli = supabase.table("prestamos").select("*").eq(
-                "cliente_id", cliente_id
-            ).order("fecha_inicio", desc=True).execute()
+            res_p_cli = supabase.table("prestamos").select("*").eq("cliente_id", cliente_id).order("fecha_inicio", desc=True).execute()
             prestamos_cli = pd.DataFrame(res_p_cli.data)
 
             if len(prestamos_cli) == 0:
                 st.info("Este cliente no tiene préstamos registrados.")
             else:
                 hoy = date.today()
-
-                # ---- RESUMEN GLOBAL DEL CLIENTE ----
                 total_prestado = 0.0
                 total_pagado = 0.0
                 total_pendiente = 0.0
                 total_vencido = 0.0
 
-                # Precalculamos para el resumen
                 for _, p in prestamos_cli.iterrows():
                     total_prestado += float(p['monto'])
 
                     if p['frecuencia'] == "Diario Fijo":
-                        deuda_hoy, dias, _ = calcular_deuda_diaria(
-                            p['monto'], p['interes'], p['fecha_inicio']
-                        )
+                        deuda_hoy, dias, _ = calcular_deuda_diaria(p['monto'], p['interes'], p['fecha_inicio'])
                         if p['estado'] == 'pagado':
-                            total_pagado += deuda_hoy  # aproximado, ya se saldó
+                            total_pagado += deuda_hoy
                         else:
                             total_pendiente += deuda_hoy
                             if dias > 0:
                                 total_vencido += deuda_hoy
                     else:
-                        res_c = supabase.table("cuotas").select("*").eq(
-                            "prestamo_id", p['id']
-                        ).execute()
+                        res_c = supabase.table("cuotas").select("*").eq("prestamo_id", p['id']).execute()
                         for c in res_c.data:
                             m = float(c['monto'])
                             if c['estado'] == 'pagado':
                                 total_pagado += m
                             else:
                                 total_pendiente += m
-                                f_v = datetime.strptime(
-                                    str(c['fecha_vence']), '%Y-%m-%d'
-                                ).date()
+                                f_v = datetime.strptime(str(c['fecha_vence']), '%Y-%m-%d').date()
                                 if (hoy - f_v).days > 0:
                                     total_vencido += m
 
@@ -497,56 +471,33 @@ elif tipo_usuario == "Administrador":
 
                 st.write("---")
 
-                # ---- HISTORIAL DETALLADO POR PRÉSTAMO ----
                 for _, p in prestamos_cli.iterrows():
                     estado_prestamo = p['estado'].upper()
                     icono = "🟢" if estado_prestamo == "ACTIVO" else "✅"
-                    titulo = (
-                        f"{icono} Préstamo #{p['id']} · {p['frecuencia']} · "
-                        f"Inicio: {p['fecha_inicio']} · "
-                        f"Capital: S/ {float(p['monto']):,.2f} · Estado: {estado_prestamo}"
-                    )
+                    titulo = f"{icono} Préstamo #{p['id']} · {p['frecuencia']} · Inicio: {p['fecha_inicio']} · Capital: S/ {float(p['monto']):,.2f} · Estado: {estado_prestamo}"
 
                     with st.expander(titulo, expanded=(estado_prestamo == "ACTIVO")):
-                        # Botón para eliminar el préstamo
-                        if st.button(
-                            f"🗑️ Eliminar Préstamo #{p['id']}",
-                            key=f"del_p_{p['id']}"
-                        ):
-                            supabase.table("prestamos").delete().eq(
-                                "id", p['id']
-                            ).execute()
+                        if st.button(f"🗑️ Eliminar Préstamo #{p['id']}", key=f"del_p_{p['id']}"):
+                            supabase.table("prestamos").delete().eq("id", p['id']).execute()
                             st.success(f"Préstamo #{p['id']} eliminado.")
                             st.rerun()
 
-                        # --- PRÉSTAMO DIARIO FIJO ---
                         if p['frecuencia'] == "Diario Fijo":
-                            deuda, dias, interes_gen = calcular_deuda_diaria(
-                                p['monto'], p['interes'], p['fecha_inicio']
-                            )
+                            deuda, dias, interes_gen = calcular_deuda_diaria(p['monto'], p['interes'], p['fecha_inicio'])
                             d1, d2, d3 = st.columns(3)
                             d1.metric("Capital", f"S/ {float(p['monto']):,.2f}")
                             d2.metric("Interés Generado", f"S/ {interes_gen:,.2f}")
                             d3.metric("TOTAL HOY", f"S/ {deuda:,.2f}")
 
                             if p['estado'] == 'activo':
-                                if st.button(
-                                    f"✅ Saldar Deuda del Préstamo #{p['id']}",
-                                    key=f"pay_p_{p['id']}"
-                                ):
-                                    supabase.table("prestamos").update(
-                                        {"estado": "pagado"}
-                                    ).eq("id", p['id']).execute()
+                                if st.button(f"✅ Saldar Deuda del Préstamo #{p['id']}", key=f"pay_p_{p['id']}"):
+                                    supabase.table("prestamos").update({"estado": "pagado"}).eq("id", p['id']).execute()
                                     st.success("Deuda saldada.")
                                     st.rerun()
                             else:
                                 st.success("Este préstamo ya fue saldado.")
-
-                        # --- PRÉSTAMOS MENSUAL / SEMANAL ---
                         else:
-                            res_c = supabase.table("cuotas").select("*").eq(
-                                "prestamo_id", p['id']
-                            ).order("numero").execute()
+                            res_c = supabase.table("cuotas").select("*").eq("prestamo_id", p['id']).order("numero").execute()
                             cuotas = pd.DataFrame(res_c.data)
 
                             if len(cuotas) == 0:
@@ -561,36 +512,23 @@ elif tipo_usuario == "Administrador":
                                     if c['estado'] == 'pagado':
                                         col4.success("PAGADO")
                                     else:
-                                        f_vence = datetime.strptime(
-                                            str(c['fecha_vence']), '%Y-%m-%d'
-                                        ).date()
+                                        f_vence = datetime.strptime(str(c['fecha_vence']), '%Y-%m-%d').date()
                                         dias_atraso = (hoy - f_vence).days
                                         if dias_atraso > 0:
                                             col4.error(f"⚠️ VENCIDO ({dias_atraso}d)")
                                         else:
                                             col4.info("⏳ Pendiente")
 
-                                        if st.button(
-                                            f"💵 Cobrar Cuota {c['numero']} (Préstamo #{p['id']})",
-                                            key=f"b_{c['id']}"
-                                        ):
-                                            supabase.table("cuotas").update(
-                                                {"estado": "pagado"}
-                                            ).eq("id", c['id']).execute()
+                                        if st.button(f"💵 Cobrar Cuota {c['numero']} (Préstamo #{p['id']})", key=f"b_{c['id']}"):
+                                            supabase.table("cuotas").update({"estado": "pagado"}).eq("id", c['id']).execute()
                                             st.rerun()
 
-                                # Resumen del préstamo
                                 total_p = float(cuotas['monto'].sum())
-                                pagado_p = float(
-                                    cuotas[cuotas['estado'] == 'pagado']['monto'].sum()
-                                )
-                                st.caption(
-                                    f"Total préstamo: S/ {total_p:,.2f}  ·  "
-                                    f"Pagado: S/ {pagado_p:,.2f}  ·  "
-                                    f"Saldo: S/ {total_p - pagado_p:,.2f}"
-                                )
+                                pagado_p = float(cuotas[cuotas['estado'] == 'pagado']['monto'].sum())
+                                st.caption(f"Total préstamo: S/ {total_p:,.2f}  ·  Pagado: S/ {pagado_p:,.2f}  ·  Saldo: S/ {total_p - pagado_p:,.2f}")
 
                     st.write("")
+
     # 4. CARTERA VENCIDA
     elif menu == "Cartera Vencida":
         st.header("🚨 Cobros en Calle (Préstamos Diarios)")
@@ -671,43 +609,4 @@ elif tipo_usuario == "Administrador":
                             if st.form_submit_button("🗑️ Eliminar"):
                                 supabase.table("inversionistas").delete().eq("id", row['id']).execute()
                                 st.error("Eliminado.")
-                                st.rerun()
-                st.divider()
-
-    # 6. REPORTES DE GANANCIA
-    elif menu == "Reportes de Ganancia":
-        st.header("📊 Reportes de Ganancia")
-        st.write("Aquí puedes ver el resumen de todo tu dinero.")
-        
-        res_p = supabase.table("prestamos").select("*").execute()
-        prestamos = pd.DataFrame(res_p.data)
-        
-        if len(prestamos) == 0:
-            st.info("Aún no hay préstamos registrados.")
-        else:
-            total_prestado = prestamos['monto'].sum()
-            
-            res_c = supabase.table("cuotas").select("*").execute()
-            cuotas = pd.DataFrame(res_c.data)
-            
-            cuotas_pagadas = cuotas[cuotas['estado'] == 'pagado']
-            total_cobrado = cuotas_pagadas['monto'].sum()
-            
-            ganancia_total = 0
-            
-            for _, p in prestamos.iterrows():
-                if p['frecuencia'] == "Diario Fijo":
-                    ganancia_total += (p['monto'] / 100) * p['interes'] * 30
-                else:
-                    res_cuotas_p = supabase.table("cuotas").select("*").eq("prestamo_id", p['id']).execute()
-                    if len(res_cuotas_p.data) > 0:
-                        total_pagar_p = sum(c['monto'] for c in res_cuotas_p.data)
-                        ganancia_total += (total_pagar_p - p['monto'])
-
-            st.write("---")
-            col1, col2, col3 = st.columns(3)
-            col1.metric("Capital Prestado (Histórico)", f"S/ {total_prestado:,.2f}")
-            col2.metric("Dinero Cobrado (Pagado)", f"S/ {total_cobrado:,.2f}")
-            col3.metric("Ganancia por Intereses", f"S/ {ganancia_total:,.2f}", help="Esta es la suma de todos los intereses generados por tus préstamos.")
-            
-            st.info("Nota: La 'Ganancia por Intereses' es el total que ganarás cuando todos los clientes terminen de pagar sus préstamos (según las condiciones pactadas).")
+                                st.r
