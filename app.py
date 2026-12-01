@@ -63,7 +63,7 @@ url = st.secrets["SUPABASE_URL"]
 key = st.secrets["SUPABASE_KEY"]
 supabase: Client = create_client(url, key)
 
-# --- TRUCO DE DISEÑO: EMPUJAR EL LOGO AL FONDO DE LA BARRA LATERAL ---
+# --- DISEÑO DE LA BARRA LATERAL (Solo para el logo) ---
 st.sidebar.markdown(
     """
     <style>
@@ -81,15 +81,14 @@ st.sidebar.markdown(
     unsafe_allow_html=True
 )
 
-# --- MENÚ PRINCIPAL (Visible en celular y PC) ---
-# Usamos selectbox en lugar de radio en la barra lateral para que se vea bien en celulares
-st.sidebar.markdown("### Menú de Navegación")
-tipo_usuario = st.sidebar.selectbox("Ingresar como:", ["Cliente", "Administrador", "Simulador"])
-
 # Logo en el fondo de la barra lateral
 st.sidebar.markdown('<div class="logo-bottom">', unsafe_allow_html=True)
 st.sidebar.image("yvaNr.jpg", width=220)
 st.sidebar.markdown('</div>', unsafe_allow_html=True)
+
+# --- MENÚ PRINCIPAL (AHORA EN EL CENTRO DE LA PANTALLA) ---
+# Al no llevar "sidebar", se verá perfecto en celular y PC.
+tipo_usuario = st.selectbox("Ingresar como:", ["Cliente", "Administrador", "Simulador"])
 
 # --- FUNCIONES DE CÁLCULO ---
 def calcular_deuda_diaria(monto_inicial, interes_diario_soles, fecha_inicio):
@@ -107,7 +106,7 @@ def calcular_cuota(monto, tasa_interes, num_cuotas):
     return monto * (tasa_interes * (1 + tasa_interes)**num_cuotas) / ((1 + tasa_interes)**num_cuotas - 1)
 
 # ==========================================
-# 1. PORTAL DEL CLIENTE (BÚSQUEDA ESTRICTA)
+# 1. PORTAL DEL CLIENTE
 # ==========================================
 if tipo_usuario == "Cliente":
     st.header("🔍 Consulta tu Deuda")
@@ -255,7 +254,8 @@ elif tipo_usuario == "Administrador":
                 st.error("❌ Contraseña incorrecta")
         st.stop()
 
-    menu = st.sidebar.selectbox("Ir a:", ["Clientes", "Nuevo Préstamo", "Cronograma y Pagos", "Cartera Vencida", "Inversionistas", "Reportes de Ganancia"])
+    # --- MENÚ DE ADMINISTRADOR (AHORA EN EL CENTRO) ---
+    menu = st.selectbox("Ir a:", ["Clientes", "Nuevo Préstamo", "Cronograma y Pagos", "Cartera Vencida", "Inversionistas", "Reportes de Ganancia"])
     
     # 1. CLIENTES
     if menu == "Clientes":
@@ -394,18 +394,16 @@ elif tipo_usuario == "Administrador":
                 st.session_state.prestamo_key += 1 
                 st.rerun()
 
-    # 3. CRONOGRAMA Y PAGOS (HISTORIAL POR CLIENTE - NUEVO)
+    # 3. CRONOGRAMA Y PAGOS (HISTORIAL POR CLIENTE)
     elif menu == "Cronograma y Pagos":
         st.header("📅 Estado de Cuentas por Cliente")
 
-        # Traemos todos los clientes que tengan al menos un préstamo
         res_p_all = supabase.table("prestamos").select("*, clientes(id, nombres, dni, telefono)").execute()
         prestamos_all = pd.DataFrame(res_p_all.data)
 
         if len(prestamos_all) == 0:
             st.info("Aún no hay préstamos registrados.")
         else:
-            # Construimos lista única de clientes
             clientes_unicos = (
                 prestamos_all[['clientes']]
                 .assign(
@@ -427,7 +425,6 @@ elif tipo_usuario == "Administrador":
             st.markdown(f"### 👤 {cliente_row['nombre']}  ·  DNI: {cliente_row['dni']}")
             st.write("---")
 
-            # Traemos TODOS los préstamos de ese cliente
             res_p_cli = supabase.table("prestamos").select("*").eq("cliente_id", cliente_id).order("fecha_inicio", desc=True).execute()
             prestamos_cli = pd.DataFrame(res_p_cli.data)
 
@@ -609,4 +606,20 @@ elif tipo_usuario == "Administrador":
                             if st.form_submit_button("🗑️ Eliminar"):
                                 supabase.table("inversionistas").delete().eq("id", row['id']).execute()
                                 st.error("Eliminado.")
-                                st.r
+                                st.rerun()
+                st.divider()
+
+    # 6. REPORTES DE GANANCIA
+    elif menu == "Reportes de Ganancia":
+        st.header("📊 Reportes de Ganancia")
+        st.write("Aquí puedes ver el resumen de todo tu dinero.")
+        
+        res_p = supabase.table("prestamos").select("*").execute()
+        prestamos = pd.DataFrame(res_p.data)
+        
+        if len(prestamos) == 0:
+            st.info("Aún no hay préstamos registrados.")
+        else:
+            total_prestado = prestamos['monto'].sum()
+            
+            res_c = supabase
